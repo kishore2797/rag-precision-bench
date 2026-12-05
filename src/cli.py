@@ -1,21 +1,69 @@
-from src.rag_bench import NaiveFixedChunker, PageStructureChunker, evaluate_chunker, sample_corpus
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from typing import Sequence
+
+from src.rag_bench import (
+    HybridPageRetriever,
+    NaiveFixedChunker,
+    PageStructureChunker,
+    TfidfRetriever,
+    evaluate_chunker,
+    export_markdown_report,
+    sample_corpus,
+)
 
 
-def main() -> None:
+def run_benchmark() -> list[dict]:
     pages, queries = sample_corpus()
-    naive = evaluate_chunker(NaiveFixedChunker(window_words=24, overlap_words=3), pages, queries, top_k=2)
-    page_aware = evaluate_chunker(PageStructureChunker(), pages, queries, top_k=2)
+    return [
+        evaluate_chunker(
+            NaiveFixedChunker(window_words=24, overlap_words=3),
+            pages,
+            queries,
+            top_k=2,
+            retriever_cls=TfidfRetriever,
+            strategy_name="NaiveFixedChunker (TF-IDF)",
+        ),
+        evaluate_chunker(
+            PageStructureChunker(),
+            pages,
+            queries,
+            top_k=2,
+            retriever_cls=TfidfRetriever,
+            strategy_name="PageStructureChunker (TF-IDF)",
+        ),
+        evaluate_chunker(
+            PageStructureChunker(),
+            pages,
+            queries,
+            top_k=2,
+            retriever_cls=HybridPageRetriever,
+            strategy_name="PageStructureChunker (BM25 Hybrid)",
+        ),
+    ]
 
-    print("| Strategy | Chunks | Recall@2 | MRR | Exact Page Citation | Table Integrity |")
-    print("|---|---:|---:|---:|---:|---:|")
-    print(
-        f"| NaiveFixedChunker | {naive['chunks']} | {naive['recall_at_k']:.2f} | "
-        f"{naive['mrr']:.2f} | {naive['exact_page_citation']:.2f} | {naive['table_integrity']:.2f} |"
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Benchmark chunking and retrieval strategies on precision, citations, and table integrity."
     )
-    print(
-        f"| PageStructureChunker | {page_aware['chunks']} | {page_aware['recall_at_k']:.2f} | "
-        f"{page_aware['mrr']:.2f} | {page_aware['exact_page_citation']:.2f} | {page_aware['table_integrity']:.2f} |"
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Optional path to write the Markdown benchmark report.",
     )
+    args = parser.parse_args(argv)
+
+    results = run_benchmark()
+    report = export_markdown_report(results, top_k=2)
+    print(report)
+
+    if args.out is not None:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(report + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
